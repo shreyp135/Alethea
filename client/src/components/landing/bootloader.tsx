@@ -140,7 +140,7 @@ export default function BootLoader({
               </div>
 
               <p className="text-sm text-zinc-500">
-                Cold starting backend (wait time: 30s)...
+                Connecting to the backend...
               </p>
             </>
           )}
@@ -153,12 +153,12 @@ export default function BootLoader({
               </h2>
 
               <p className="mt-2 text-sm text-zinc-300">
-                The backend could not be started.
+                The backend did not respond.
               </p>
 
               <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-zinc-400">
-                <li>Google Cloud service is not starting</li>
-                <li>Google Cloud billing issue</li>
+                <li>The backend deployment is unavailable</li>
+                <li>A hosting plan usage limit was reached</li>
                 <li>Temporary infrastructure outage</li>
               </ul>
 

@@ -13,10 +13,11 @@ export default function PRInstructions() {
         <li>Click <strong>Add Webhook</strong>.</li>
         <li>Set Payload URL to:<br />
           <code className="bg-gray-100 dark:bg-gray-800 p-1 rounded">
-            {process.env.NEXT_PUBLIC_BACKEND_URL}/webhooks/github
+            {process.env.NEXT_PUBLIC_BACKEND_URL}/pr/webhook
           </code>
         </li>
         <li>Select <strong>application/json</strong> for content type.</li>
+        <li>Set the <strong>Secret</strong> to the webhook secret provided by your Alethea administrator.</li>
         <li>Enable the event: <strong>Pull Request</strong>.</li>
         <li>Save the webhook.</li>
       </ol>

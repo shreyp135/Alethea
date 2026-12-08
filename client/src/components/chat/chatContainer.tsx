@@ -70,7 +70,8 @@ useEffect(() => {
     try {
       const res = await axios.post(
         `${process.env.NEXT_PUBLIC_BACKEND_URL}/chatbot/`,
-        { question: text }
+        { question: text },
+        { headers: { Authorization: localStorage.getItem("alethea_access") || "" } }
       );
 
       setMessages((prev) => [

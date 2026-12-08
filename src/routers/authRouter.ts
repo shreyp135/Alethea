@@ -1,9 +1,9 @@
 import express from "express";
 import passport from "passport";
-import { initPassport } from "../../src/auth/passport.js";
-import { signAccessToken } from "../../src/auth/jwt.js";
-import { createLocalUser, verifyLocalUser, findUserById } from "../../src/auth/users.js";
-import { getUserIdFromToken } from "../../src/auth/jwt.js";
+import { initPassport } from "../auth/passport.js";
+import { signAccessToken } from "../auth/jwt.js";
+import { createLocalUser, verifyLocalUser, findUserById } from "../auth/users.js";
+import { getUserIdFromToken } from "../auth/jwt.js";
 
 initPassport();
 
@@ -24,7 +24,7 @@ router.get("/github", passport.authenticate("github", {     session: false,
     scope: ["repo", "write:repo_hook", "read:user", "user:email" ,"admin:repo_hook"],
  }));
 router.get("/github/callback", passport.authenticate("github", {
-     session: false, 
+     session: false,
      prompt: "consent",
       scope: ["repo", "write:repo_hook", "admin:repo_hook", "user:email", "read:user"],
 }), async (req: any, res) => {
@@ -74,7 +74,7 @@ router.get("/me", async (req, res) => {
     const user = await findUserById(userId);
     if (!user) {
       return res.status(404).json({ error: "User not found" });
-  } 
+  }
       res.json({ user: { _id: user._id, email: user.email, name: user.name, avatar: user.avatar , oauth: user.oauth } });
   }
   catch {

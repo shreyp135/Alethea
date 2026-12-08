@@ -39,8 +39,7 @@ useEffect(() => {
     .finally(() => {
       setLoaderVisible(false);
     });
-    setLoaderVisible(false);
-}, [connected]);
+}, [connected, repo]);
 
   if (!connected) {
     return (

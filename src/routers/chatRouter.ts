@@ -1,6 +1,6 @@
 import express from "express";
-import {chatWithAlethea} from "../../src/chatbot/handler"
-import { redisClient } from "../../src/utils/redis";
+import {chatWithAlethea} from "../chatbot/handler"
+import { redisClient } from "../utils/redis";
 
 
 const router = express.Router();
@@ -12,7 +12,7 @@ router.post("/", async (req, res) => {
   if (!question || typeof question !== "string") {
     return res.status(400).json({ error: "question is required" });
   }
-  
+
   const cacheKey = `chat:${question.trim().toLowerCase()}`;
   const cached = await redisClient.get(cacheKey);
   if (cached) {
@@ -21,9 +21,9 @@ router.post("/", async (req, res) => {
   }
 
   const result = await chatWithAlethea(question);
-  
+
   await redisClient.set(cacheKey, JSON.stringify(result), { EX: 3600 });
-  
+
   res.json(result);
 });
 

@@ -1,5 +1,5 @@
 import express from "express";
-import {memoryClient} from "../../src/utils/mongodb";
+import {memoryClient} from "../utils/mongodb";
 
 const router = express.Router();
 

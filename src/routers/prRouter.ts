@@ -1,9 +1,9 @@
 import express from "express";
-import { handlePRWebhook } from "../../src/pr_analyzer/handler";
+import { handlePRWebhook } from "../pr_analyzer/handler";
 import { Octokit } from "octokit";
-import { getUserIdFromToken } from "../../src/auth/jwt";
-import { getUsersCollection } from "../../src/auth/users";
-import { redisClient } from "../../src/utils/redis";
+import { getUserIdFromToken } from "../auth/jwt";
+import { getUsersCollection } from "../auth/users";
+import { redisClient } from "../utils/redis";
 
 const octokit = new Octokit({
   auth: process.env.GITHUB_TOKEN,
@@ -211,7 +211,7 @@ router.get("/fetch/:repo", async (req, res) => {
 
   const {repo} = req.params as { repo: string };
   const parsedRepo = decodeURIComponent(repo);
-  
+
   if (!parsedRepo) return res.status(400).json({ error: "Repo is required" });
 
   try{
@@ -227,7 +227,7 @@ router.get("/fetch/:repo", async (req, res) => {
       owner: parsedRepo.split('/')[0],
       repo: parsedRepo.split('/')[1],
       state: 'open',
-  }); 
+  });
   const response = {prs: prs.data };
   await redisClient.set(cacheKey, JSON.stringify(response), { EX: 180 });
 

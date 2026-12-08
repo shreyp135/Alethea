@@ -1,11 +1,11 @@
 import express from "express";
-import {parseLogFiles} from "../../src/log_engine/parser";
-import {detectAnomalies} from "../../src/log_engine/anomaly";
+import {parseLogFiles} from "../log_engine/parser";
+import {detectAnomalies} from "../log_engine/anomaly";
 // import {correlateAndStore} from "../../src/incidents/correlate";
 // import {storeLog} from "../../src/memory/store";
-import {memoryClient} from "../../src/utils/mongodb";
-import {generateStory} from "../../src/log_engine/storyteller";
-import { redisClient } from "../../src/utils/redis";
+import {memoryClient} from "../utils/mongodb";
+import {generateStory} from "../log_engine/storyteller";
+import { redisClient } from "../utils/redis";
 import crypto from "crypto";
 
 
@@ -20,20 +20,20 @@ router.post("/ingest", async (req, res) => {
   }
   try {
     const hash = crypto.createHash('sha256').update(logs).digest('hex');
-    
+
     const cacheKey = `logs:${hash}`;
     const cached = await redisClient.get(cacheKey);
     if (cached) {
       console.log("Returning cached log ingestion result");
       return res.json(JSON.parse(cached));
     }
-  
+
   const events = await parseLogFiles(logs);
   console.log("Parsed events:", events);
 
   const anomalies = await detectAnomalies(events);
   console.log("Detected anomalies:", anomalies);
-  
+
   const story = await generateStory(events,anomalies);
   console.log("Generated story:", story);
 

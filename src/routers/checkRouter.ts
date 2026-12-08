@@ -1,5 +1,5 @@
 import express from 'express';
-import { redisClient as redis } from '../../src/utils/redis';
+import { redisClient as redis } from '../utils/redis';
 
 const router = express.Router();
 

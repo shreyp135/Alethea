@@ -22,6 +22,9 @@ export default function Page() {
   const [anomalies, setAnomalies] = useState<any[]>([]);
 
 function convertIncidentToHTML(text: string) {
+  // Escape first: the report is AI output built from user logs and must not run as HTML
+  text = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
   // Step 1 — Convert markdown bold to HTML <strong>
   text = text.replace(/\*\*(.*?)\*\*/g, "<br/><strong>$1</strong><br/>");
 
@@ -96,6 +99,7 @@ function convertIncidentToHTML(text: string) {
       setIsResponse(true);
     } catch (err) {
       console.error("Log analysis error:", err);
+      toast.error("Log analysis failed. Please try again.");
     } finally {
       setIsLoading(false);
     }
