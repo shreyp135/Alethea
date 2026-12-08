@@ -1,6 +1,6 @@
 import { generateRAGAnswer } from "./answer.js";
-import { retrieveRelevant } from "src/memory/retrieve.js";
-import { generateAiResponse } from "src/utils/ai_model.js";
+import { retrieveRelevant } from "../memory/retrieve.js";
+import { generateAiResponse } from "../utils/ai_model.js";
 
 export async function chatWithAlethea(question: string) {
   // const contextItems = await retrieveRelevant(question);
