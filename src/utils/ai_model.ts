@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { OpenAI } from "openai";
 
 const DEFAULT_MODEL = "openai/gpt-oss-120b";
 
