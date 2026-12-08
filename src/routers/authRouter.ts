@@ -3,7 +3,7 @@ import passport from "passport";
 import { initPassport } from "../auth/passport.js";
 import { signAccessToken } from "../auth/jwt.js";
 import { createLocalUser, verifyLocalUser, findUserById } from "../auth/users.js";
-import { getUserIdFromToken } from "../auth/jwt.js";
+import { requireUser } from "../utils/middlewares.js";
 
 initPassport();
 
@@ -24,7 +24,7 @@ router.get("/github", passport.authenticate("github", {     session: false,
     scope: ["repo", "write:repo_hook", "read:user", "user:email" ,"admin:repo_hook"],
  }));
 router.get("/github/callback", passport.authenticate("github", {
-     session: false,
+     session: false, 
      prompt: "consent",
       scope: ["repo", "write:repo_hook", "admin:repo_hook", "user:email", "read:user"],
 }), async (req: any, res) => {
@@ -37,8 +37,11 @@ router.get("/github/callback", passport.authenticate("github", {
 // --- Local signup
 router.post("/signup", async (req, res) => {
   try {
-    const { email, password, first_name, last_name } = req.body;
-    const name = first_name;
+    const { email, password, first_name } = req.body ?? {};
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+      return res.status(400).json({ error: "Email and password are required" });
+    }
+    const name = typeof first_name === "string" ? first_name : null;
     const user = await createLocalUser({ email, password, name });
     const access = signAccessToken({ sub: user._id });
     res.json({ user: { _id: user._id, email: user.email, name: user.name }, access });
@@ -50,7 +53,10 @@ router.post("/signup", async (req, res) => {
 // --- Local login
 router.post("/signin", async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body ?? {};
+    if (typeof email !== "string" || typeof password !== "string") {
+      return res.status(400).json({ error: "Email and password are required" });
+    }
     const user = await verifyLocalUser({ email, password });
     if (!user) return res.status(401).json({ error: "Invalid credentials" });
     const access = signAccessToken({ sub: user._id });
@@ -62,24 +68,17 @@ router.post("/signin", async (req, res) => {
 
 
 // --- Get current user
-router.get("/me", async (req, res) => {
-  const token = req.headers.authorization;
-  if (!token) return res.status(401).json({ error: "Missing token" });
-  try {
-    const userId = await getUserIdFromToken(token); // <- await is crucial
-    if (!userId) {
-      return res.status(402).json({ error: "Invalid token" , token: token });
-    }
+router.get("/me", requireUser, async (req, res) => {
+  const user = await findUserById(req.userId!);
+  if (!user) return res.status(404).json({ error: "User not found" });
 
-    const user = await findUserById(userId);
-    if (!user) {
-      return res.status(404).json({ error: "User not found" });
-  }
-      res.json({ user: { _id: user._id, email: user.email, name: user.name, avatar: user.avatar , oauth: user.oauth } });
-  }
-  catch {
-    res.status(401).json({ error: "Invalid token" });
-  }
+  // Only non-secret OAuth fields may leave the server (never provider access tokens).
+  const { github, google } = user.oauth ?? {};
+  const oauth = {
+    ...(github && { github: { id: github.id, githubUsername: github.githubUsername } }),
+    ...(google && { google: { id: google.id } }),
+  };
+  res.json({ user: { _id: user._id, email: user.email, name: user.name, avatar: user.avatar, oauth } });
 });
 
 export default router;

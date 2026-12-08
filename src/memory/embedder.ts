@@ -1,6 +1,4 @@
-import dotenv from "dotenv";
-import { generateAiResponse } from "src/utils/ai_model";
-dotenv.config();
+import { generateAiResponse } from "../utils/ai_model.js";
 
 export async function getEmbedding(text: string): Promise<number[]> {
   const prompt = `

@@ -1,6 +1,5 @@
-import { raw } from "body-parser";
-import { parseLogLine } from "src/log_engine/parser";
-import { storeLog } from "src/memory/store";
+import { parseLogLine } from "../log_engine/parser.js";
+import { storeLog } from "./store.js";
 
 export async function ingestLogs(rawLogs: string) {
   const lines = rawLogs

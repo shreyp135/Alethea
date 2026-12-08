@@ -1,295 +1,192 @@
+import crypto from "node:crypto";
 import express from "express";
-import { handlePRWebhook } from "../pr_analyzer/handler";
+import { waitUntil } from "@vercel/functions";
 import { Octokit } from "octokit";
-import { getUserIdFromToken } from "../auth/jwt";
-import { getUsersCollection } from "../auth/users";
-import { redisClient } from "../utils/redis";
+import { handlePRWebhook } from "../pr_analyzer/handler.js";
+import { getUsersCollection } from "../auth/users.js";
+import { cacheDelete, cacheGet, cacheSet } from "../utils/redis.js";
+import { requireUser } from "../utils/middlewares.js";
+import { getUserIdFromToken } from "../auth/jwt.js";
 
-const octokit = new Octokit({
-  auth: process.env.GITHUB_TOKEN,
-});
+const ANALYZED_ACTIONS = ["opened", "reopened", "synchronize"];
 
 const router = express.Router();
 
-function parseRepoString(repoRaw:any) {
-  if (!repoRaw || typeof repoRaw !== "string") {
-    throw new Error("Invalid repo string");
-  }
-
-  // remove possible URL prefix and trailing slash
-  let repo = repoRaw
-    .replace(/^https?:\/\/(www\.)?github\.com\//i, "")
-    .replace(/^github\.com\//i, "")
-    .replace(/\/+$/, "");
-
-  const parts = repo.split("/");
-  if (parts.length !== 2) {
-    throw new Error("Invalid repo format. Expected owner/repo");
-  }
-
-  const owner = parts[0].trim();
-  const repoName = parts[1].trim();
-
-  if (!owner || !repoName) throw new Error("Invalid owner or repo name");
-
-  return { owner, repoName };
+export function parseRepoString(raw: unknown) {
+  if (typeof raw !== "string") return null;
+  const parts = raw
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "")
+    .replace(/\/+$/, "")
+    .split("/");
+  const valid = (p: string) => /^[A-Za-z0-9_.-]+$/.test(p) && p !== "." && p !== "..";
+  if (parts.length !== 2 || !parts.every(valid)) return null;
+  return { owner: parts[0], repo: parts[1], fullName: `${parts[0]}/${parts[1]}` };
 }
 
-router.post("/connect", async (req, res) => {
-  const { repo } = req.body;
+export function isValidSignature(body: Buffer, signature: string, secret: string) {
+  const expected = Buffer.from(`sha256=${crypto.createHmac("sha256", secret).update(body).digest("hex")}`);
+  const given = Buffer.from(signature);
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+}
 
-  const auth = req.headers.authorization
-  if (!auth) return res.status(401).json({ error: "Missing token" });
-  const userId = await getUserIdFromToken(auth);
-  if (!userId) return res.status(401).json({ error: "Invalid token" });
-    const users = await getUsersCollection();
-
-  const record = await users.findOne({_id: userId });
-  const githubAccessToken = record?.oauth.github.githubAccessToken;
-
-  if (!repo) return res.status(400).json({ error: "Repo is required" });
-  if (!githubAccessToken) return res.status(400).json({ error: "GitHub access token is required" });
-
-  const octo = new Octokit({ auth: githubAccessToken });
-  let webhook;
-
-  const [owner, repoName] = repo.split("/");
-  console.log(owner, repoName);
-  owner.trim();
-  repoName.trim();
-  console.log(owner, repoName);
-  console.log("Creating webhook for", repo);
-  console.log("Webhook URL:", process.env.WEBHOOK_URL);
-    try {
-    const response = await octo.request("GET /repos/{owner}/{repo}", {
-      owner,
-      repo: repoName,
-    });
-    console.log("Repo lookup successful:", response.data.full_name);
-  } catch (err) {
-    console.error("Repo lookup failed — token may lack access or repo doesn't exist", {
-      owner,
-      repoName,
-      error: err,
-    });
-    throw err;
-  }
-
-//   const hooks = await octo.request("GET /repos/{owner}/{repo}/hooks", {
-//   owner,
-//   repo: repoName
-// });
-// console.log("Existing hooks:", hooks.data);
-
-const userInfo = await octo.request("GET /user");
-console.log("Scopes:", userInfo.headers["x-oauth-scopes"]);
-
-
-
-   webhook = await octo.request("POST /repos/{owner}/{repo}/hooks", {
-    owner: owner,
-    repo: repoName,
-    config: {
-      url: process.env.WEBHOOK_URL,
-      content_type: "json",
-      secret: process.env.WEBHOOK_SECRET,
-    },
-    events: ["pull_request"],
-  });
-  console.log("Webhook created:", webhook.data.id);
-
-
-
-  await users.updateOne(
-    {   _id: userId, type: "user" },
-    {
-      $set: {
-        "prAnalyzer": {
-          connected: true,
-          repo,
-          webhookId: webhook.data.id,
-        },
-      },
-    },
-  );
-  res.json({ message: "Repository connected.", webhookId: webhook.data.id});
-});
-
-router.post("/disconnect", async (req: any, res) => {
-  const { repo } = req.body;
-  if (!repo) return res.status(400).json({ error: "Repo is required" });
-
-  const auth = req.headers.authorization;
-  if (!auth) return res.status(401).json({ error: "Missing token" });
-
-  const userId = await getUserIdFromToken(auth);
-  if (!userId) return res.status(401).json({ error: "Invalid token" });
-
+async function findUser(userId: string) {
   const users = await getUsersCollection();
-  const record = await users.findOne({ type: "user", _id: userId });
+  return { users, record: await users.findOne({ _id: userId }) };
+}
 
-  const githubAccessToken = record?.oauth?.github?.githubAccessToken;
-  const webhookId = record?.prAnalyzer?.webhookId;
+async function findHook(octo: Octokit, owner: string, repo: string, hookId?: number) {
+  const hooks = await octo.request("GET /repos/{owner}/{repo}/hooks", { owner, repo, per_page: 100 });
+  return hooks.data.find((h) => h.id === hookId || h.config?.url === process.env.WEBHOOK_URL);
+}
 
-  if (!githubAccessToken) {
-    return res.status(400).json({ error: "GitHub account not connected" });
-  }
-  if (!webhookId) {
-    return res.status(400).json({ error: "No webhook found for this user" });
-  }
+router.post("/connect", requireUser, async (req, res) => {
+  const target = parseRepoString(req.body?.repo);
+  if (!target) return res.status(400).json({ error: "Invalid repo format. Expected owner/repo" });
 
-  const octo = new Octokit({ auth: githubAccessToken });
+  const { users, record } = await findUser(req.userId!);
+  const token = record?.oauth?.github?.githubAccessToken;
+  if (!token) return res.status(400).json({ error: "GitHub is not connected" });
 
-  const [rawOwner, rawRepo] = repo.split("/");
-  const owner = rawOwner.trim();
-  const repoName = rawRepo.trim();
+  const url = process.env.WEBHOOK_URL;
+  const secret = process.env.WEBHOOK_SECRET;
+  if (!url || !secret) return res.status(503).json({ error: "Webhooks are not configured on the server" });
 
-  console.log("Attempting webhook delete:", { owner, repoName, webhookId });
+  const { owner, repo, fullName } = target;
+  const octo = new Octokit({ auth: token });
+  const config = { url, secret, content_type: "json" };
+  let webhookId: number;
 
   try {
-    // Ensure hook id is a number
-    const hookIdNum = Number(webhookId);
-
-    // Fetch existing hooks to confirm and provide better logging
-    const existing = await octo.request("GET /repos/{owner}/{repo}/hooks", {
-      owner,
-      repo: repoName,
-    });
-    console.log("Existing hooks:", existing.data.map((h: any) => ({ id: h.id, url: h.config?.url })));
-
-    // Try to find hook by id or by matching webhook URL
-    const found = existing.data.find((h: any) => h.id === hookIdNum || h.config?.url === process.env.WEBHOOK_URL);
-
-    if (!found) {
-      console.warn("Webhook not found on repo; nothing to delete");
-    } else {
-      const targetId = found.id;
-      await octo.request("DELETE /repos/{owner}/{repo}/hooks/{hook_id}", {
-        owner,
-        repo: repoName,
-        hook_id: targetId,
+    const existing = await findHook(octo, owner, repo);
+    if (existing) {
+      await octo.request("PATCH /repos/{owner}/{repo}/hooks/{hook_id}", {
+        owner, repo, hook_id: existing.id, config, events: ["pull_request"], active: true,
       });
-      console.log("Webhook deleted successfully", targetId);
+      webhookId = existing.id;
+    } else {
+      const created = await octo.request("POST /repos/{owner}/{repo}/hooks", {
+        owner, repo, config, events: ["pull_request"],
+      });
+      webhookId = created.data.id;
     }
   } catch (err: any) {
-    console.error("Failed to delete webhook:", err.response?.data || err);
+    console.error("Webhook setup failed:", fullName, err?.message);
+    return res.status(502).json({ error: "GitHub rejected the webhook. Check your access to this repository." });
   }
 
   await users.updateOne(
-    { _id: userId, type: "user" },
-    { $unset: { "prAnalyzer.connected": "", "prAnalyzer.repo": "", "prAnalyzer.webhookId": "" } }
+    { _id: req.userId! },
+    { $set: { prAnalyzer: { connected: true, repo: fullName, webhookId } } },
   );
+  res.json({ message: "Repository connected.", webhookId });
+});
 
+router.post("/disconnect", requireUser, async (req, res) => {
+  const { users, record } = await findUser(req.userId!);
+  const token = record?.oauth?.github?.githubAccessToken;
+  if (!token) return res.status(400).json({ error: "GitHub is not connected" });
+
+  const target = parseRepoString(record?.prAnalyzer?.repo ?? req.body?.repo);
+  if (!target) return res.status(400).json({ error: "Repo is required" });
+
+  const { owner, repo } = target;
+  const octo = new Octokit({ auth: token });
+  try {
+    const hook = await findHook(octo, owner, repo, record?.prAnalyzer?.webhookId);
+    if (hook) {
+      await octo.request("DELETE /repos/{owner}/{repo}/hooks/{hook_id}", { owner, repo, hook_id: hook.id });
+    }
+  } catch (err: any) {
+    console.error("Failed to delete webhook:", err?.message);
+  }
+
+  await users.updateOne({ _id: req.userId! }, { $unset: { prAnalyzer: "" } });
+  await cacheDelete(`repos:${req.userId}`);
   res.json({ message: "Repository disconnected." });
 });
 
 router.get("/status", async (req, res) => {
-  const token = req.headers.authorization;
-  if (!token) return res.json({ connected: false, repo: "" });
-
-  const userId = await getUserIdFromToken(token);
+  const userId = req.headers.authorization && getUserIdFromToken(req.headers.authorization);
   if (!userId) return res.json({ connected: false, repo: "" });
 
-  const users = await getUsersCollection();
-  const user = await users.findOne({ _id: userId });
-
-  return res.json({
-    connected: user?.prAnalyzer?.connected || false,
-    repo: user?.prAnalyzer?.repo || "",
+  const { record } = await findUser(userId);
+  res.json({
+    connected: record?.prAnalyzer?.connected || false,
+    repo: record?.prAnalyzer?.repo || "",
   });
 });
 
+router.get("/fetch/:repo", requireUser, async (req, res) => {
+  const target = parseRepoString(req.params.repo);
+  if (!target) return res.status(400).json({ error: "Repo is required" });
 
+  // Use the caller's own token so people only see repositories they can already access.
+  const { record } = await findUser(req.userId!);
+  const token = record?.oauth?.github?.githubAccessToken;
+  if (!token) return res.status(400).json({ error: "GitHub is not connected" });
 
-router.get("/fetch/:repo", async (req, res) => {
+  const cacheKey = `prs:${req.userId}:${target.fullName}`;
+  const cached = await cacheGet(cacheKey);
+  if (cached) return res.json(cached);
 
-  const auth = req.headers.authorization;
-  if (!auth) return res.status(401).json({ error: "Missing token" });
-
-  const userId = await getUserIdFromToken(auth);
-  if (!userId) return res.status(401).json({ error: "Invalid token" });
-
-  const {repo} = req.params as { repo: string };
-  const parsedRepo = decodeURIComponent(repo);
-
-  if (!parsedRepo) return res.status(400).json({ error: "Repo is required" });
-
-  try{
-    const cacheKey = `prs:${parsedRepo}`;
-    const cache = await redisClient.get(cacheKey);
-    if (cache) {
-      console.log("Returning cached PRs for", parsedRepo);
-      return res.json(JSON.parse(cache));
-    }
-    console.log("Fetching PRs from GitHub for", parsedRepo);
-
-    const prs = await octokit.request('GET /repos/{owner}/{repo}/pulls', {
-      owner: parsedRepo.split('/')[0],
-      repo: parsedRepo.split('/')[1],
-      state: 'open',
-  });
-  const response = {prs: prs.data };
-  await redisClient.set(cacheKey, JSON.stringify(response), { EX: 180 });
-
-   return res.json(response);
-  } catch (error){
-    res.status(500).json({ error: "Failed to fetch pull requests" });
+  try {
+    const prs = await new Octokit({ auth: token }).request("GET /repos/{owner}/{repo}/pulls", {
+      owner: target.owner,
+      repo: target.repo,
+      state: "open",
+    });
+    const response = { prs: prs.data };
+    await cacheSet(cacheKey, response, 180);
+    res.json(response);
+  } catch (err: any) {
+    console.error("Failed to fetch pull requests:", err?.message);
+    res.status(502).json({ error: "Failed to fetch pull requests" });
   }
 });
 
-router.get("/repos", async (req: any, res) => {
-  const auth = req.headers.authorization;
-  if (!auth) return res.status(401).json({ error: "Missing token" });
+router.get("/repos", requireUser, async (req, res) => {
+  const { record } = await findUser(req.userId!);
+  const token = record?.oauth?.github?.githubAccessToken;
+  if (!token) return res.status(400).json({ error: "GitHub is not connected" });
 
-  const userId = await getUserIdFromToken(auth);
-  if (!userId) return res.status(401).json({ error: "Invalid token" });
+  const cacheKey = `repos:${req.userId}`;
+  const cached = await cacheGet(cacheKey);
+  if (cached) return res.json(cached);
 
-  const users = await getUsersCollection();
-  const record = await users.findOne({_id: userId });
-
-  const githubAccessToken = record?.oauth.github.githubAccessToken;
-  if (!githubAccessToken)
-    return res.status(400).json({ error: "GitHub is not connected" });
-  console.log("GitHub access token found", githubAccessToken.substring(0, 4) + "...");
-
-  const cacheKey = `repos:${userId}`;
-  const cache = await redisClient.get(cacheKey);
-  if (cache) {
-    console.log("Returning cached repos");
-    return res.json(JSON.parse(cache));
+  try {
+    const repos = await new Octokit({ auth: token }).request("GET /user/repos", {
+      per_page: 100,
+      sort: "updated",
+    });
+    const response = { repos: repos.data, userId: record.oauth.github.id };
+    await cacheSet(cacheKey, response, 180);
+    res.json(response);
+  } catch (err: any) {
+    console.error("Failed to list repos:", err?.message);
+    res.status(502).json({ error: "Failed to load repositories. Try signing in with GitHub again." });
   }
-
-  const octo = new Octokit({ auth: githubAccessToken });
-  const repos = await octo.request("GET /user/repos");
-  const githubId = record?.oauth.github.id;
-
-  const response = {repos: repos.data, userId: githubId };
-
-  await redisClient.set(cacheKey, JSON.stringify(response), { EX: 180 });
-
-  res.json({repos: repos.data, userId: githubId });
 });
 
-
-router.post("/webhook", async (req, res) => {
-  const payload = req.body;
-  const pr = payload.pull_request;
-  if (!pr) {
-    return res.status(400).send("No pull request data found.");
+router.post("/webhook", (req, res) => {
+  const secret = process.env.WEBHOOK_SECRET;
+  if (!secret) return res.status(503).send("Webhook secret is not configured.");
+  if (!req.rawBody || !isValidSignature(req.rawBody, req.get("x-hub-signature-256") ?? "", secret)) {
+    return res.status(401).send("Invalid signature.");
   }
-  if (pr.state !== "open") {
-    return res.status(200).send("PR is closed, no action taken.");
-  }
-  if (pr.state === "open") {
-    res.status(201).send("PR Recieved successfully.");
+  if (req.get("x-github-event") === "ping") return res.status(200).send("pong");
+
+  const { action, pull_request: pr } = req.body ?? {};
+  if (!pr) return res.status(400).send("No pull request data found.");
+  if (pr.state !== "open" || !ANALYZED_ACTIONS.includes(action)) {
+    return res.status(200).send("No action taken.");
   }
 
-  handlePRWebhook(pr).catch((error: any) => {
-    console.error("Error handling PR Webhook:", error);
-    res.status(500).send("Internal server error.");
-  });
-
+  // Keeps the function alive after the response so the analysis can finish.
+  waitUntil(
+    handlePRWebhook(pr).catch((error) => console.error("Error handling PR webhook:", error)),
+  );
+  res.status(202).send("PR received.");
 });
-
 
 export default router;

@@ -1,30 +1,18 @@
-import express from 'express';
-import { redisClient as redis } from '../utils/redis';
+import express from "express";
+import { pingRedis } from "../utils/redis.js";
 
 const router = express.Router();
 
-router.get('/', async (_, res) => {
-  try {
-    res.json({
-      status: 'ok',
-      timestamp: Date.now(),
-    });
-  } catch {
-    res.status(500).json({
-      status: 'error',
-    });
-  }
+router.get("/", (_, res) => {
+  res.json({ status: "ok", timestamp: Date.now() });
 });
 
-router.get('/redis', async (_, res) => {
+router.get("/redis", async (_, res) => {
   try {
-    await redis.ping();
-
-    res.send('OK');
+    await pingRedis();
+    res.send("OK");
   } catch {
-    res.status(500).json({
-      status: 'error',
-    });
+    res.status(500).json({ status: "error" });
   }
 });
 

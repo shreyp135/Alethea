@@ -1,5 +1,5 @@
-import { LogEvent } from "./parser";
-import { Anomaly } from "./anomaly";
+import { LogEvent } from "./parser.js";
+import { Anomaly } from "./anomaly.js";
 
 export type TimelineEntry = LogEvent | Anomaly;
 

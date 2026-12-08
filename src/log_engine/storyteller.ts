@@ -1,6 +1,6 @@
-import { LogEvent } from "./parser";
-import { Anomaly } from "./anomaly";
-import { generateAiResponse } from "../utils/ai_model";
+import { LogEvent } from "./parser.js";
+import { Anomaly } from "./anomaly.js";
+import { generateAiResponse, truncate } from "../utils/ai_model.js";
 
 export async function generateStory(
   events: LogEvent[],
@@ -13,16 +13,16 @@ Given the following log events and detected anomalies, generate a clear and tech
 but dont include points or numbered lists, just write in paragraphs and for timestamp write in simple format for user.
 
 Events:
-${events
+${truncate(events
   .map(
     e => `${e.timestamp ? e.timestamp.toISOString() : "N/A"} ${e.level} [${e.service}] ${e.message}`
   )
-  .join("\n")}
+  .join("\n"))}
 
 Anomalies:
-${anomalies
+${truncate(anomalies
   .map(a => `${a.type} @ ${a.timestamp ? a.timestamp.toISOString() : "N/A"} → ${a.message}`)
-  .join("\n")}
+  .join("\n"), 4000)}
 
 Explain:
 1. What likely happened?
@@ -31,7 +31,6 @@ Explain:
 4. What is the root cause?
 5. How to fix or mitigate it?
 `;
-console.log(anomalies,events);
     const story = await generateAiResponse(prompt);
     return story;
 }

@@ -1,63 +1,36 @@
+import crypto from "node:crypto";
 import express from "express";
-import {parseLogFiles} from "../log_engine/parser";
-import {detectAnomalies} from "../log_engine/anomaly";
-// import {correlateAndStore} from "../../src/incidents/correlate";
-// import {storeLog} from "../../src/memory/store";
-import {memoryClient} from "../utils/mongodb";
-import {generateStory} from "../log_engine/storyteller";
-import { redisClient } from "../utils/redis";
-import crypto from "crypto";
-
+import { parseLogFiles } from "../log_engine/parser.js";
+import { detectAnomalies } from "../log_engine/anomaly.js";
+import { generateStory } from "../log_engine/storyteller.js";
+import { getMemoryCollection } from "../utils/mongodb.js";
+import { cacheGet, cacheSet } from "../utils/redis.js";
+import { requireAdmin, requireUser } from "../utils/middlewares.js";
 
 const router = express.Router();
 
-
-router.post("/ingest", async (req, res) => {
-  console.log("Received logs for ingestion:", req.body);
-  const { logs } = req.body;
+router.post("/ingest", requireUser, async (req, res) => {
+  const { logs } = req.body ?? {};
   if (!logs || typeof logs !== "string") {
     return res.status(400).json({ error: "logs is required" });
   }
-  try {
-    const hash = crypto.createHash('sha256').update(logs).digest('hex');
 
-    const cacheKey = `logs:${hash}`;
-    const cached = await redisClient.get(cacheKey);
-    if (cached) {
-      console.log("Returning cached log ingestion result");
-      return res.json(JSON.parse(cached));
-    }
+  const cacheKey = `logs:${crypto.createHash("sha256").update(logs).digest("hex")}`;
+  const cached = await cacheGet(cacheKey);
+  if (cached) return res.json(cached);
 
-  const events = await parseLogFiles(logs);
-  console.log("Parsed events:", events);
-
-  const anomalies = await detectAnomalies(events);
-  console.log("Detected anomalies:", anomalies);
-
-  const story = await generateStory(events,anomalies);
-  console.log("Generated story:", story);
-
-  // for (const e of events)
-  //   await storeLog(e.message, { timestamp: e.timestamp });
-
-  // const incidents = await correlateAndStore(events);
-  // console.log("Ingestion complete. Events, anomalies, incidents, and story generated.");
+  const events = parseLogFiles(logs);
+  const anomalies = detectAnomalies(events);
+  const story = await generateStory(events, anomalies);
 
   const response = { events, anomalies, story };
-  await redisClient.set(cacheKey, JSON.stringify(response), { EX: 600 });
-
+  await cacheSet(cacheKey, response, 600);
   res.json(response);
-
-  } catch (error) {
-    console.error("Error during log ingestion:", error);
-    res.status(500).json({ error: "Internal server error" });
-  }
 });
 
-
-router.get("/", async (req, res) => {
-  const logs = await memoryClient.find({ type: "log" }).sort({ createdAt: -1 }).toArray();
-  res.json(logs);
+router.get("/", requireAdmin, async (_req, res) => {
+  const memory = await getMemoryCollection();
+  res.json(await memory.find({ type: "log" }).sort({ createdAt: -1 }).limit(200).toArray());
 });
 
 export default router;

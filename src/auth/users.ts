@@ -1,11 +1,11 @@
 import { v4 as uuid } from "uuid";
 import bcrypt from "bcrypt";
-import { memoryClient } from "../utils/mongodb.js";
+import { getDb, type Doc } from "../utils/mongodb.js";
 
 const USERS_COLLECTION = "users";
 
 export async function getUsersCollection() {
-  return memoryClient.db.collection(USERS_COLLECTION);
+  return (await getDb()).collection<Doc>(USERS_COLLECTION);
 }
 
 
@@ -13,15 +13,18 @@ export async function getUsersCollection() {
 export async function findOrCreateOAuthUser({ provider, providerId, email, name, avatar, githubAccessToken, githubUsername }: { provider: string; providerId: string; email?: string | null; name?: string | null; avatar?: string | null; githubAccessToken?: string | null; githubUsername?: string | null }) {
   const users = await getUsersCollection();
   let user = await users.findOne({ [`oauth.${provider}.id`]: providerId });
-  if (user) return user;
-
   let oauthData = {};
   if(provider==='github'){
     oauthData= { id: providerId, email, name, avatar, githubAccessToken, githubUsername };
   } else {
     oauthData= { id: providerId, email, name, avatar };
   }
-    
+
+  // returning user: refresh the stored profile (and GitHub token, which may have changed)
+  if (user) {
+    await users.updateOne({ _id: user._id }, { $set: { [`oauth.${provider}`]: oauthData } });
+    return { ...user, oauth: { ...user.oauth, [provider]: oauthData } };
+  }
 
   // if email exists, link provider
   if (email) {

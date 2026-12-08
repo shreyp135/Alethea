@@ -1,4 +1,4 @@
-import { generateAiResponse } from "../utils/ai_model";
+import { generateAiResponse, truncate } from "../utils/ai_model.js";
 
 export async function generatePRStory(diff: any,risk:any): Promise<string> {
   const prompt = `
@@ -6,7 +6,7 @@ export async function generatePRStory(diff: any,risk:any): Promise<string> {
 
 Analyze this Pull Request diff:
 
-${diff}
+${truncate(String(diff))}
 
 Detected Risk Tags: ${risk.tags.join(", ") || "None"}
 Risk Score: ${risk.score}/100

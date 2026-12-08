@@ -3,12 +3,12 @@ import dotenv from "dotenv";
 dotenv.config();
 
 // --- IMPORT YOUR MODULES ---
-import { connectToMongo } from "../src/utils/mongodb";
-import { generateSummary } from "../src/utils/summarize_text";
-import { getEmbedding } from "../src/memory/embedder";
-import { ingestLogs } from "../src/memory/ingest_logs";
-import { chatWithAlethea } from "../src/chatbot/handler";
-import { correlateAndStore } from "../src/incidents/correlate";
+import { closeMongo } from "../src/utils/mongodb.js";
+import { generateSummary } from "../src/utils/summarize_text.js";
+import { getEmbedding } from "../src/memory/embedder.js";
+import { ingestLogs } from "../src/memory/ingest_logs.js";
+import { chatWithAlethea } from "../src/chatbot/handler.js";
+import { correlateAndStore } from "../src/incidents/correlate.js";
 
 // --- SAMPLE LOGS ---
 const sampleLogs = `
@@ -20,9 +20,6 @@ const sampleLogs = `
 `;
 
 async function run() {
-  console.log("Initializing MongoDB...");
-  await connectToMongo();
-
   // -------------------------------
   // 1. SUMMARY TEST
   // -------------------------------
@@ -61,6 +58,7 @@ async function run() {
   console.log("Chatbot answer:\n", chat.answer);
 
   console.log("\n ALL PHASE 4 TESTS COMPLETED SUCCESSFULLY");
+  await closeMongo();
 }
 
 run().catch(err => {

@@ -1,29 +1,29 @@
+import crypto from "node:crypto";
 import express from "express";
-import {chatWithAlethea} from "../chatbot/handler"
-import { redisClient } from "../utils/redis";
+import { chatWithAlethea } from "../chatbot/handler.js";
+import { cacheGet, cacheSet } from "../utils/redis.js";
+import { requireUser } from "../utils/middlewares.js";
 
+const MAX_QUESTION_LENGTH = 4000;
 
 const router = express.Router();
 
-router.post("/", async (req, res) => {
-  const { question } = req.body;
-  console.log("Received question:", question);
+router.post("/", requireUser, async (req, res) => {
+  const { question } = req.body ?? {};
 
   if (!question || typeof question !== "string") {
     return res.status(400).json({ error: "question is required" });
   }
-
-  const cacheKey = `chat:${question.trim().toLowerCase()}`;
-  const cached = await redisClient.get(cacheKey);
-  if (cached) {
-    console.log("Returning cached chat response");
-    return res.json(JSON.parse(cached));
+  if (question.length > MAX_QUESTION_LENGTH) {
+    return res.status(413).json({ error: "question is too long" });
   }
 
+  const cacheKey = `chat:${crypto.createHash("sha256").update(question.trim().toLowerCase()).digest("hex")}`;
+  const cached = await cacheGet(cacheKey);
+  if (cached) return res.json(cached);
+
   const result = await chatWithAlethea(question);
-
-  await redisClient.set(cacheKey, JSON.stringify(result), { EX: 3600 });
-
+  await cacheSet(cacheKey, result, 3600);
   res.json(result);
 });
 

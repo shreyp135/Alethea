@@ -1,4 +1,4 @@
-import { findSimilar } from "./query";
+import { findSimilar } from "./query.js";
 
 export async function retrieveRelevant(question: string): Promise<any[]> {
     const similarMemories = await findSimilar(question, 5);

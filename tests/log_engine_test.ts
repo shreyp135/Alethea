@@ -1,11 +1,12 @@
+import "dotenv/config";
 import fs from "fs";
-import { parseLogFiles } from "../src/log_engine/parser";
-import { detectAnomalies } from "../src/log_engine/anomaly";
-import { buildTimeline } from "../src/log_engine/timeline";
-import { generateStory } from "../src/log_engine/storyteller";
+import { parseLogFiles } from "../src/log_engine/parser.js";
+import { detectAnomalies } from "../src/log_engine/anomaly.js";
+import { buildTimeline } from "../src/log_engine/timeline.js";
+import { generateStory } from "../src/log_engine/storyteller.js";
 
 async function runDemo() {
-  const raw = fs.readFileSync("C:\\Users\\Shrey\\Documents\\Vsc projects\\Alethea\\docs\\example_logs\\sample1.log", "utf-8");
+  const raw = fs.readFileSync(new URL("../docs/example_logs/sample1.log", import.meta.url), "utf-8");
 
   const events = parseLogFiles(raw);
   const anomalies = detectAnomalies(events);

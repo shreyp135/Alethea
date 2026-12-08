@@ -23,13 +23,13 @@ const PATTERNS: RegExp[] = [
   /^(?<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\s+(?<level>INFO|WARN|ERROR|DEBUG)\s+\[(?<service>[^\]]+)\]\s+(?<message>.*)$/,
 
   // Pattern 1: ISO timestamp + LEVEL + [service] + message
-  /^(?<timestamp>\S+)\s+(?<level>[A-Z]+)\s+\[(?<service>[^\]]+)\]\s+(?<message>.*)$/,
+  /^(?<timestamp>\d\S*)\s+(?<level>[A-Z]+)\s+\[(?<service>[^\]]+)\]\s+(?<message>.*)$/,
 
   // Pattern 2: ISO timestamp + LEVEL + message
-  /^(?<timestamp>\S+)\s+(?<level>[A-Z]+)\s+(?<message>.*)$/,
+  /^(?<timestamp>\d\S*)\s+(?<level>[A-Z]+)\s+(?<message>.*)$/,
 
   // Pattern 3: timestamp + [service] + message
-  /^(?<timestamp>\S+)\s+\[(?<service>[^\]]+)\]\s+(?<message>.*)$/,
+  /^(?<timestamp>\d\S*)\s+\[(?<service>[^\]]+)\]\s+(?<message>.*)$/,
 
   // Pattern 4: LEVEL + [service] + message
   /^(?<level>[A-Z]+)\s+\[(?<service>[^\]]+)\]\s+(?<message>.*)$/,
@@ -48,10 +48,11 @@ const PATTERNS: RegExp[] = [
 ];
 
 // timestamp parser
-function tryParseTimestamp(str: string): Date | null {
+function tryParseTimestamp(str: string | undefined): Date | null {
+  if (!str) return null;
   const ts = Date.parse(str);
-  return new Date(ts);
-  }
+  return Number.isNaN(ts) ? null : new Date(ts);
+}
 
 // detect log level if missing
 function detectLevel(text: string): string | null {

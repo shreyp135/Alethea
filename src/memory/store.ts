@@ -1,7 +1,7 @@
-import { memoryClient } from "../utils/mongodb";
-import { getEmbedding } from "./embedder";
+import { getMemoryCollection } from "../utils/mongodb.js";
+import { getEmbedding } from "./embedder.js";
 import { v4 as uuid } from "uuid";
-import { generateSummary } from "src/utils/summarize_text";
+import { generateSummary } from "../utils/summarize_text.js";
 
 export async function storeMemory(
   type: string,
@@ -13,7 +13,8 @@ export async function storeMemory(
   const summary = await generateSummary(text);
   const embedding = await getEmbedding(summary);
 
-  await memoryClient.insertOne({
+  const memory = await getMemoryCollection();
+  await memory.insertOne({
     _id: uuid(),
     type: type,
     text,

@@ -1,4 +1,4 @@
-import { LogEvent } from "./parser";
+import { LogEvent } from "./parser.js";
 
 export interface Anomaly {
   type: string;
@@ -10,7 +10,7 @@ export function detectAnomalies(events: LogEvent[]): Anomaly[] {
   const anomalies: Anomaly[] = [];
 
   let errorCount = 0;
-  let lastErrorTime = 0;
+  let lastErrorTime: number | null = null;
 
   const messageFrequency: Record<string, number> = {};
   const servicesSeen = new Set<string>();
@@ -23,12 +23,12 @@ export function detectAnomalies(events: LogEvent[]): Anomaly[] {
 
     // 1. ERROR Spike
     if (e.level === "ERROR") {
-      if (previousTimestamp !== null && ts !== null && ts - previousTimestamp < 4000) {
+      if (lastErrorTime !== null && ts !== null && ts - lastErrorTime < 4000) {
         errorCount++;
       } else {
         errorCount = 1;
       }
-      previousTimestamp = ts ?? previousTimestamp;
+      lastErrorTime = ts ?? lastErrorTime;
 
       if (errorCount >= 3) {
         anomalies.push({
@@ -77,7 +77,8 @@ export function detectAnomalies(events: LogEvent[]): Anomaly[] {
     }
 
     // 6. Multi-Service Failure
-    if (e.service) {
+    const isFailure = ["ERROR", "CRITICAL", "FATAL"].includes(e.level ?? "");
+    if (isFailure && e.service && !servicesSeen.has(e.service)) {
       servicesSeen.add(e.service);
       if (servicesSeen.size >= 2) {
         anomalies.push({
@@ -100,7 +101,7 @@ export function detectAnomalies(events: LogEvent[]): Anomaly[] {
       }
     }
 
-    previousTimestamp = ts;
+    previousTimestamp = ts ?? previousTimestamp;
   }
 
   return anomalies;

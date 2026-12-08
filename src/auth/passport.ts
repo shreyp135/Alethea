@@ -2,7 +2,7 @@ import passport from "passport";
 import type { Profile } from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { Strategy as GitHubStrategy } from "passport-github2";
-import { findOrCreateOAuthUser } from "./users";
+import { findOrCreateOAuthUser } from "./users.js";
 
 export function initPassport() {
   passport.serializeUser((user: any, done) => done(null, user._id));
@@ -29,7 +29,7 @@ export function initPassport() {
             avatar: profile.photos?.[0]?.value,
           });
 
-          return done(null, user);
+          return done(null, user ?? false);
         } catch (err) {
           return done(err as any);
         }
@@ -58,7 +58,7 @@ export function initPassport() {
 
           });
 
-          return done(null, user);
+          return done(null, user ?? false);
         } catch (err) {
           return done(err as any);
         }

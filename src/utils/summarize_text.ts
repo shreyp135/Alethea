@@ -1,4 +1,4 @@
-import { generateAiResponse } from "./ai_model";
+import { generateAiResponse } from "./ai_model.js";
 
 export async function generateSummary(text: string): Promise<string> {
     const prompt = `
