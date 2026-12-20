@@ -1,0 +1,26 @@
+name: Keep Redis active
+
+on:
+  schedule:
+    - cron: "0 4 * * 1,4"   # Mondays and Thursdays at 04:00 UTC
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend endpoints (retries through a cold start)
+        run: |
+          BASE="https://alethea-backend.vercel.app/api/health"
+
+          ping() {
+            for i in 1 2 3 4 5; do
+              body=$(curl -s --max-time 60 "$BASE/$1" || true)
+              echo "$1 attempt $i: $(echo "$body" | head -c 300)"
+              if echo "$body" | grep -q "$2"; then return 0; fi
+              sleep 15
+            done
+            return 1
+          }
+
+          ping redis 'OK'
